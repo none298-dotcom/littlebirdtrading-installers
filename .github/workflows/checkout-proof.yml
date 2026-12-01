@@ -299,7 +299,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Virtual screen for the UI tests
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
       - name: Shared rules and desktop app tests
         shell: bash
         working-directory: android
-        run: ./gradlew --no-daemon :core:test :desktop:test
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}./gradlew --no-daemon :core:test :desktop:test
