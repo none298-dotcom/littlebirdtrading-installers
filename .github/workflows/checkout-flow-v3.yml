@@ -79,6 +79,7 @@ jobs:
             sleep 2; shot 1-loading; sleep 4.5; shot 2-reload-check-out
             cmd reload; sleep 2; shot 3-reloading
             sleep 5; shot 4-browser-fallback-page
+            pkill -f chrome 2>/dev/null; sleep 2   # the browser the app opened stays out of the frames that follow (the browser-forced pass D keeps it in front on purpose)
             touch "$W/pro"; sleep 9; shot 5-thank-you-after-confirmed-payment
             cmd close; sleep 2; shot 6-sure-review-and-email
             cmd back; sleep 1; cmd emailok; cmd close; sleep 2; shot 7-sure-review-only
