@@ -188,7 +188,7 @@ jobs:
             if ($mode -eq "never") {
               Start-Sleep 2; Shot $label "1-loading"; Start-Sleep 4.5; Shot $label "2-reload-check-out"
               Cmd "reload"; Start-Sleep 2; Shot $label "3-reloading"
-              Start-Sleep 5; Shot $label "4-browser-fallback-browser-in-front"
+              Start-Sleep 9; Shot $label "4-browser-fallback-browser-in-front"
               # The browser window that opened in front (Edge shows its own first-run page) is not part of the app: close it so the next frames show only the app.
               Stop-Process -Name msedge,msedgewebview2 -Force -ErrorAction SilentlyContinue; Start-Sleep 2
               $a = Get-Process | Where-Object { $_.MainWindowTitle -eq "Little Bird Trading" } | Select-Object -First 1
@@ -212,6 +212,10 @@ jobs:
             }
             Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue; Stop-Process -Name lbt-checkout -Force -ErrorAction SilentlyContinue; Start-Sleep 2
           }
+          # Let Edge open the checkout page itself (no first-run welcome page): policy values, nothing typed anywhere.
+          reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v HideFirstRunExperience /t REG_DWORD /d 1 /f | Out-Null
+          reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v BrowserSignin /t REG_DWORD /d 0 /f | Out-Null
+          reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v SyncDisabled /t REG_DWORD /d 1 /f | Out-Null
           Pass "A" "never"
           Pass "B" "loads"
           Get-ChildItem "$W\shots" | Format-Table Name,Length
