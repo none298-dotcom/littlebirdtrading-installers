@@ -297,7 +297,7 @@ jobs:
           import -window root "shots/$label-4a-after-close-raw.png"
           # Xvfb has no compositor and the app only repaints what it is told to, so ask for a full repaint (1 px resize) and shoot again
           appwin=$(xdotool search --onlyvisible --name "Little Bird Trading" | head -1)
-          eval "$(xdotool getwindowgeometry --shell "$appwin")"; xdotool windowsize "$appwin" $((WIDTH + 1)) $HEIGHT; sleep 1; xdotool windowsize "$appwin" $WIDTH $HEIGHT; sleep 5
+          eval "$(xdotool getwindowgeometry --shell "$appwin")"; xdotool windowsize "$appwin" $((WIDTH + 1)) $HEIGHT; sleep 1; xdotool windowsize "$appwin" $WIDTH $HEIGHT; sleep 3; xdotool windowunmap "$appwin"; sleep 2; xdotool windowmap "$appwin"; sleep 6
           echo "$label windows named Little Bird Trading after close: $(xdotool search --onlyvisible --name "Little Bird Trading" | wc -l) (the app window should be the only one)"
           import -window root "shots/$label-4-after-close.png"
           still=$(pgrep -f lbt-checkout-gtk | head -1); up=0; kill -0 $apid 2>/dev/null && up=1
