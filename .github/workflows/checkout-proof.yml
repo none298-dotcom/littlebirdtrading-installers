@@ -250,6 +250,8 @@ jobs:
           hp=""; for i in $(seq 1 120); do hp=$(pgrep -f lbt-checkout-gtk | head -1); [ -n "$hp" ] && break; sleep 1; done
           if [ -z "$hp" ]; then import -window root "shots/$label-NO-HELPER.png"; echo "$label: the checkout window never appeared"; kill $apid; exit 1; fi
           sleep 25
+          echo "helper command line: $(tr "\0" " " < /proc/$hp/cmdline)"
+          for w in $(xdotool search --onlyvisible --name "Little Bird Trading"); do echo "window $w:"; xwininfo -id $w | grep -E "Absolute|Width|Height"; done
           wid=$(xdotool search --pid "$hp" | tail -1); echo "$label helper window id $wid"
           xdotool getwindowgeometry "$wid"
           import -window root "shots/$label-1-app-and-checkout.png"
