@@ -172,10 +172,6 @@ jobs:
           if ($still) { throw "B: the helper is still running after Escape" }
           if (-not $appUp) { throw "B: the app quit when the window closed" }
           Write-Host "B: Escape ended the helper and the app stayed up"
-      - name: Shared rules and desktop app tests
-        working-directory: android
-        shell: bash
-        run: ./gradlew --no-daemon :core:test :desktop:test
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
@@ -278,11 +274,29 @@ jobs:
           xvfb-run -a -s "-screen 0 1440x960x24" bash pass.sh A click; rcA=$?
           xvfb-run -a -s "-screen 0 1440x960x24" bash pass.sh B escape; rcB=$?
           ls -l shots; exit $((rcA + rcB))
-      - name: Shared rules and desktop app tests
-        working-directory: android
-        run: xvfb-run -a ./gradlew --no-daemon :core:test :desktop:test
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
           name: checkout-proof-linux
           path: shots/
+
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: none298-dotcom/littlebirdtrading-app
+          ref: ${{ env.SOURCE_REF }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Shared rules and desktop app tests
+        shell: bash
+        working-directory: android
+        run: ./gradlew --no-daemon :core:test :desktop:test
