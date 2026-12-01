@@ -1,0 +1,288 @@
+name: In-app checkout proof (Windows and Linux)
+
+# Proves the in-app checkout window (Stripe test page in the app-owned helper) on Windows and Linux.
+# Stripe TEST mode link only; nothing is typed into the page and no payment is made. No secrets besides the read-only source deploy key.
+on:
+  push:
+    branches: [codex/checkout-proof]
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Branch or commit of littlebirdtrading-app
+        default: ci-checkout-proof-2026-12-01
+      checkout_url:
+        description: Stripe TEST-mode Payment Link to open in the checkout window
+        default: https://buy.stripe.com/test_bJe14n1Wng5m9RF5mH0Fi00
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_REF: ${{ inputs.source_ref || 'ci-checkout-proof-2026-12-01' }}
+  CHECKOUT_URL: ${{ inputs.checkout_url || 'https://buy.stripe.com/test_bJe14n1Wng5m9RF5mH0Fi00' }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out the private source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: none298-dotcom/littlebirdtrading-app
+          ref: ${{ env.SOURCE_REF }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+      - name: Check out this repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: ci
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Record the commit and the WebView2 runtime
+        shell: pwsh
+        run: |
+          Write-Host "source: $(git rev-parse HEAD) $(git log -1 --pretty=%s)"
+          $k = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+          $pv = (Get-ItemProperty $k -ErrorAction SilentlyContinue).pv
+          Write-Host "WebView2 runtime: $pv"
+          if (-not $pv) {
+            Write-Host "runtime missing, installing the Evergreen bootstrapper"
+            Invoke-WebRequest https://go.microsoft.com/fwlink/p/?LinkId=2124703 -OutFile wv2setup.exe
+            Start-Process .\wv2setup.exe -ArgumentList "/silent","/install" -Wait
+            Write-Host "WebView2 runtime now: $((Get-ItemProperty $k -ErrorAction SilentlyContinue).pv)"
+          }
+          $d = Get-CimInstance Win32_VideoController | Select-Object -First 1
+          Write-Host "screen: $($d.CurrentHorizontalResolution)x$($d.CurrentVerticalResolution)"
+      - name: Build the Windows helper (MSVC + WebView2 SDK)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2592.51 -OutFile wv2.zip
+          Expand-Archive wv2.zip wv2sdk
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $bat = Join-Path $vs "VC\Auxiliary\Build\vcvars64.bat"
+          $inc = (Resolve-Path wv2sdk\build\native\include).Path
+          $lib = (Resolve-Path wv2sdk\build\native\x64\WebView2LoaderStatic.lib).Path
+          New-Item -ItemType Directory -Force android/desktop/native-res/windows | Out-Null
+          $out = (Resolve-Path android/desktop/native-res/windows).Path + "\lbt-checkout.exe"
+          $src = (Resolve-Path android/desktop/native/windows/lbt-checkout.cpp).Path
+          cmd /c "`"$bat`" >nul && cl /nologo /EHsc /O2 /std:c++17 /DUNICODE /D_UNICODE /I`"$inc`" `"$src`" /Fe:`"$out`" /link /SUBSYSTEM:WINDOWS `"$lib`" user32.lib ole32.lib gdi32.lib shell32.lib advapi32.lib oleaut32.lib version.lib shlwapi.lib"
+          if ($LASTEXITCODE -ne 0) { throw "helper build failed" }
+          Get-Item $out | Format-List Name,Length
+      - name: Build the app folder (website build)
+        working-directory: android
+        shell: bash
+        run: ./gradlew --no-daemon :desktop:createDistributable -Pdistribution=direct
+      - name: Helper protocol checks (stdin URL, stdout words, exit codes)
+        shell: pwsh
+        run: |
+          $res = Get-ChildItem android/desktop/build/compose/binaries/main/app -Recurse -Filter lbt-checkout.exe | Select-Object -First 1
+          if (-not $res) { throw "the helper is not inside the built app folder" }
+          Write-Host "helper in app: $($res.FullName)"
+          function Run($exe, $argline, $stdin, $secs) {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo $exe, $argline
+            $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
+            $p = [System.Diagnostics.Process]::Start($psi)
+            if ($stdin) { $p.StandardInput.WriteLine($stdin) }; $p.StandardInput.Close()
+            if (-not $p.WaitForExit($secs * 1000)) { $p.Kill(); return @{ code = "timeout"; out = $p.StandardOutput.ReadToEnd() } }
+            @{ code = $p.ExitCode; out = $p.StandardOutput.ReadToEnd().Trim() } }
+          $bad = Run $res.FullName "" "https://evil.example/x" 20
+          Write-Host "refused host   -> exit $($bad.code) out [$($bad.out)]"
+          $nu = Run $res.FullName "" "https://checkout.stripe.com@evil.example/x" 20
+          Write-Host "user-info trick-> exit $($nu.code) out [$($nu.out)]"
+          $http = Run $res.FullName "" "http://checkout.stripe.com/x" 20
+          Write-Host "http (not https)-> exit $($http.code) out [$($http.out)]"
+          $none = Run $res.FullName "" "" 20
+          Write-Host "empty stdin    -> exit $($none.code)"
+          $ok = Run $res.FullName "--title Test --auto-close-ms 20000" $env:CHECKOUT_URL 90
+          Write-Host "stripe test url-> exit $($ok.code) out [$($ok.out -replace "`r?`n",' | ')]"
+          $fail = @()
+          if ($bad.code -ne 11 -or $bad.out -notmatch "BLOCKED") { $fail += "refused host" }
+          if ($nu.code -ne 11) { $fail += "user-info" }
+          if ($http.code -ne 11) { $fail += "http" }
+          if ($none.code -ne 12) { $fail += "empty stdin" }
+          if ($ok.code -ne 0 -or $ok.out -notmatch "READY" -or $ok.out -notmatch "CLOSED") { $fail += "stripe test url" }
+          if ($fail) { throw "protocol checks failed: $($fail -join ', ')" }
+      - name: Run the app, open checkout, photograph it, click Close, press Escape
+        shell: pwsh
+        run: |
+          Start-Process python -ArgumentList "ci/mock/server.py","ci/mock/markets.json" -WindowStyle Hidden
+          Start-Sleep 3
+          $exe = Get-Item "android/desktop/build/compose/binaries/main/app/Little Bird Trading/Little Bird Trading.exe"
+          $data = "$env:APPDATA\Little Bird Trading"; New-Item -ItemType Directory -Force $data | Out-Null
+          '{"welcomeDone":true,"favorites":["US","AT"]}' | Out-File -Encoding ascii "$data\settings.json"
+          New-Item -ItemType Directory -Force shots | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          Add-Type -TypeDefinition @"
+          using System; using System.Runtime.InteropServices;
+          public static class W {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+            [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
+            [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+          }
+          "@
+          [void][W]::SetProcessDPIAware()
+          function Shot($name, $rect) {
+            $b = if ($rect) { $rect } else { [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("shots/$name.png") }
+          function WaitHelper($sec) { for ($i = 0; $i -lt $sec; $i++) { $h = Get-Process lbt-checkout -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($h) { return $h }; Start-Sleep 1 }; return $null }
+          function HelperRect($h) { $r = New-Object W+RECT; [void][W]::GetWindowRect($h.MainWindowHandle, [ref]$r); New-Object System.Drawing.Rectangle $r.L, $r.T, ($r.R - $r.L), ($r.B - $r.T) }
+          function Pass($label) {
+            $env:JAVA_TOOL_OPTIONS = "-Dlbt.api=http://127.0.0.1:8787/api/app -Dlbt.favorites=US,AT -Dlbt.checkoutDemo=$env:CHECKOUT_URL -Dlbt.checkoutDemoDelayMs=15000"
+            $app = Start-Process $exe.FullName -PassThru
+            $h = WaitHelper 120
+            if (-not $h) { Shot "$label-NO-HELPER"; Stop-Process -Id $app.Id -Force; throw "$label : the checkout window never appeared (app exited: $($app.HasExited))" }
+            Start-Sleep 20      # let Stripe's page load
+            Shot "$label-1-app-and-checkout"
+            $rect = HelperRect $h; Write-Host "$label helper window: $($rect.X),$($rect.Y) $($rect.Width)x$($rect.Height)"
+            Shot "$label-2-checkout-closeup" $rect
+            return @{ app = $app; helper = $h; rect = $rect } }
+          # Pass A: real mouse click on the Close button
+          $a = Pass "A"
+          $pt = New-Object W+POINT; [void][W]::ClientToScreen($a.helper.MainWindowHandle, [ref]$pt)
+          $c = New-Object W+RECT; [void][W]::GetClientRect($a.helper.MainWindowHandle, [ref]$c)
+          $x = $pt.X + $c.R - 56; $y = $pt.Y + $c.B - 22
+          Write-Host "clicking Close at $x,$y (client $($c.R)x$($c.B))"
+          [void][W]::SetCursorPos($x, $y); Start-Sleep 1; Shot "A-3-before-click"
+          [W]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [W]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep 4
+          Shot "A-4-after-close"
+          $still = Get-Process lbt-checkout -ErrorAction SilentlyContinue
+          if ($a.app.HasExited) { throw "A: the app quit when the window closed" }
+          Stop-Process -Id $a.app.Id -Force; Stop-Process -Name lbt-checkout -Force -ErrorAction SilentlyContinue; Start-Sleep 2
+          if ($still) { throw "A: the helper is still running after the Close click" }
+          Write-Host "A: Close click ended the helper and the app stayed up"
+          # Pass B: Escape key
+          $b = Pass "B"
+          [W]::SetForegroundWindow($b.helper.MainWindowHandle) | Out-Null; Start-Sleep 1
+          [W]::keybd_event(0x1B,0,0,[UIntPtr]::Zero); [W]::keybd_event(0x1B,0,2,[UIntPtr]::Zero); Start-Sleep 4
+          Shot "B-3-after-escape"
+          $still = Get-Process lbt-checkout -ErrorAction SilentlyContinue
+          $appUp = -not $b.app.HasExited
+          Stop-Process -Id $b.app.Id -Force -ErrorAction SilentlyContinue; Stop-Process -Name lbt-checkout -Force -ErrorAction SilentlyContinue
+          if ($still) { throw "B: the helper is still running after Escape" }
+          if (-not $appUp) { throw "B: the app quit when the window closed" }
+          Write-Host "B: Escape ended the helper and the app stayed up"
+      - name: Shared rules and desktop app tests
+        working-directory: android
+        shell: bash
+        run: ./gradlew --no-daemon :core:test :desktop:test
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with:
+          name: checkout-proof-windows
+          path: shots/
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the private source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: none298-dotcom/littlebirdtrading-app
+          ref: ${{ env.SOURCE_REF }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+      - name: Check out this repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: ci
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb openbox xdotool imagemagick x11-utils libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config gcc
+          echo "source: $(git rev-parse HEAD) $(git log -1 --pretty=%s)"
+          pkg-config --modversion webkit2gtk-4.1
+      - name: Build the Linux helper
+        run: |
+          set -euo pipefail
+          mkdir -p android/desktop/native-res/linux
+          gcc -Wall -O2 android/desktop/native/linux/lbt-checkout-gtk.c -o android/desktop/native-res/linux/lbt-checkout-gtk $(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1)
+          chmod +x android/desktop/native-res/linux/lbt-checkout-gtk
+      - name: Build the app folder (website build)
+        working-directory: android
+        run: ./gradlew --no-daemon :desktop:createDistributable -Pdistribution=direct
+      - name: Helper protocol checks
+        run: |
+          set -uo pipefail
+          helper=$(find android/desktop/build/compose/binaries/main/app -name lbt-checkout-gtk | head -1)
+          echo "helper in app: $helper"; test -n "$helper"; chmod +x "$helper"
+          export WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
+          fail=0
+          t() { # name expected_exit stdin args
+            out=$(printf '%s\n' "$3" | xvfb-run -a timeout 90 "$helper" $4 2>/dev/null); code=$?
+            echo "$1 -> exit $code out [$(echo "$out" | tr '\n' '|')]"
+            [ "$code" = "$2" ] || { echo "FAIL $1"; fail=1; } ; LAST="$out"; }
+          t "refused host" 11 "https://evil.example/x" ""
+          t "user-info trick" 11 "https://checkout.stripe.com@evil.example/x" ""
+          t "http not https" 11 "http://checkout.stripe.com/x" ""
+          out=$(xvfb-run -a "$helper" </dev/null 2>/dev/null); code=$?; echo "empty stdin -> exit $code"; [ "$code" = 12 ] || { echo "FAIL empty stdin"; fail=1; }
+          t "stripe test url" 0 "$CHECKOUT_URL" "--title Test --auto-close-ms 20000"
+          echo "$LAST" | grep -q READY || { echo "FAIL no READY"; fail=1; }
+          echo "$LAST" | grep -q CLOSED || { echo "FAIL no CLOSED"; fail=1; }
+          exit $fail
+      - name: Run the app, open checkout, photograph it, click Close, press Escape
+        run: |
+          set -uo pipefail
+          python3 ci/mock/server.py ci/mock/markets.json & sleep 2
+          export HOME="$PWD/scratch-home" XDG_DATA_HOME="$PWD/scratch-home/.local/share"
+          mkdir -p "$XDG_DATA_HOME/little-bird-trading" shots
+          echo '{"welcomeDone":true,"favorites":["US","AT"]}' > "$XDG_DATA_HOME/little-bird-trading/settings.json"
+          app="$PWD/android/desktop/build/compose/binaries/main/app/Little Bird Trading/bin/Little Bird Trading"
+          chmod +x "$(dirname "$app")"/* || true
+          find android/desktop/build/compose/binaries/main/app -name lbt-checkout-gtk -exec chmod +x {} \;
+          cat > pass.sh <<'PASS'
+          set -uo pipefail
+          label=$1; how=$2
+          openbox & sleep 2
+          export JAVA_TOOL_OPTIONS="-Dlbt.api=http://127.0.0.1:8787/api/app -Dlbt.favorites=US,AT -Dlbt.checkoutDemo=$CHECKOUT_URL -Dlbt.checkoutDemoDelayMs=15000"
+          export WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
+          "$APP" > "shots/$label-app.log" 2>&1 & apid=$!
+          hp=""; for i in $(seq 1 120); do hp=$(pgrep -f lbt-checkout-gtk | head -1); [ -n "$hp" ] && break; sleep 1; done
+          if [ -z "$hp" ]; then import -window root "shots/$label-NO-HELPER.png"; echo "$label: the checkout window never appeared"; kill $apid; exit 1; fi
+          sleep 25
+          wid=$(xdotool search --pid "$hp" | tail -1); echo "$label helper window id $wid"
+          xdotool getwindowgeometry "$wid"
+          import -window root "shots/$label-1-app-and-checkout.png"
+          import -window "$wid" "shots/$label-2-checkout-closeup.png"
+          eval "$(xdotool getwindowgeometry --shell "$wid")"; echo "geometry ${X},${Y} ${WIDTH}x${HEIGHT}"
+          if [ "$how" = click ]; then
+            xdotool mousemove $((X + WIDTH - 56)) $((Y + HEIGHT - 22)); sleep 1
+            import -window root "shots/$label-3-before-click.png"
+            xdotool click 1
+          else
+            xdotool windowfocus "$wid"; sleep 1; xdotool key Escape
+          fi
+          sleep 4
+          import -window root "shots/$label-4-after-close.png"
+          still=$(pgrep -f lbt-checkout-gtk | head -1); up=0; kill -0 $apid 2>/dev/null && up=1
+          kill $apid 2>/dev/null; pkill -f lbt-checkout-gtk; pkill openbox
+          [ -z "$still" ] || { echo "$label: helper still running after $how"; exit 1; }
+          [ "$up" = 1 ] || { echo "$label: the app quit when the window closed"; exit 1; }
+          echo "$label: $how ended the helper and the app stayed up"
+          PASS
+          export APP="$app"
+          xvfb-run -a -s "-screen 0 1440x960x24" bash pass.sh A click; rcA=$?
+          xvfb-run -a -s "-screen 0 1440x960x24" bash pass.sh B escape; rcB=$?
+          ls -l shots; exit $((rcA + rcB))
+      - name: Shared rules and desktop app tests
+        working-directory: android
+        run: xvfb-run -a ./gradlew --no-daemon :core:test :desktop:test
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with:
+          name: checkout-proof-linux
+          path: shots/
