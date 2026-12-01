@@ -256,7 +256,10 @@ jobs:
           import -window "$wid" "shots/$label-2-checkout-closeup.png"
           eval "$(xdotool getwindowgeometry --shell "$wid")"; echo "geometry ${X},${Y} ${WIDTH}x${HEIGHT}"
           if [ "$how" = click ]; then
-            xdotool mousemove $((X + WIDTH - 56)) $((Y + HEIGHT - 22)); sleep 1
+            # xdotool's Y ignores the title bar, so the true top-left comes from xwininfo
+            AX=$(xwininfo -id "$wid" | awk '/Absolute upper-left X/{print $4}'); AY=$(xwininfo -id "$wid" | awk '/Absolute upper-left Y/{print $4}')
+            echo "absolute ${AX},${AY}; clicking Close at $((AX + WIDTH - 56)),$((AY + HEIGHT - 22))"
+            xdotool mousemove $((AX + WIDTH - 56)) $((AY + HEIGHT - 22)); sleep 1
             import -window root "shots/$label-3-before-click.png"
             xdotool click 1
           else
