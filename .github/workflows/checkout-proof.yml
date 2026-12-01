@@ -217,7 +217,7 @@ jobs:
         run: ./gradlew --no-daemon :desktop:createDistributable -Pdistribution=direct
       - name: Helper protocol checks
         run: |
-          set -uo pipefail
+          set +e; set -uo pipefail
           helper=$(find android/desktop/build/compose/binaries/main/app -name lbt-checkout-gtk | head -1)
           echo "helper in app: $helper"; test -n "$helper"; chmod +x "$helper"
           export WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
@@ -236,7 +236,7 @@ jobs:
           exit $fail
       - name: Run the app, open checkout, photograph it, click Close, press Escape
         run: |
-          set -uo pipefail
+          set +e; set -uo pipefail
           python3 ci/mock/server.py ci/mock/markets.json & sleep 2
           export HOME="$PWD/scratch-home" XDG_DATA_HOME="$PWD/scratch-home/.local/share"
           mkdir -p "$XDG_DATA_HOME/little-bird-trading" shots
