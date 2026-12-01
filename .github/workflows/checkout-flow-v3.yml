@@ -59,15 +59,15 @@ jobs:
           set -uo pipefail
           label=$1; mode=$2; W=$3
           openbox & sleep 2
-          rm -f "$W/pro" "$W/log"; : > "$W/cmd"; echo "$mode" > "$W/res/mode"
+          rm -f "$W/pro" "$W/res/log"; : > "$W/cmd"; echo "$mode" > "$W/res/mode"
           echo '{"welcomeDone":true,"whatsNewNever":true,"trialOfferSeen":true,"trialOfferShown":true,"favorites":["US","AT"],"userName":"Sam Rivera"}' > "$W/data/settings.json"
           TOK=$(printf 'A%.0s' $(seq 1 43))
           export JAVA_TOOL_OPTIONS="-Dlbt.api=http://127.0.0.1:8787/api/app -Dlbt.dir=$W/data -Dlbt.token=$TOK -Dlbt.checkoutHelperDir=$W/res -Dlbt.demoCmdFile=$W/cmd -Dlbt.checkoutDemo=$CHECKOUT_URL -Dlbt.checkoutDemoDelayMs=25000 -Dlbt.inAppCheckout=true"
           "$APP" > "$W/shots/$label-app.log" 2>&1 & apid=$!
           shot() { import -window root "$W/shots/$label-$1.png"; }
           cmd() { echo "$1" >> "$W/cmd"; }
-          for i in $(seq 1 120); do [ -s "$W/log" ] && break; sleep 1; done
-          [ -s "$W/log" ] || { shot NO-HELPER; echo "$label: the checkout never started"; kill $apid; exit 1; }
+          for i in $(seq 1 120); do [ -s "$W/res/log" ] && break; sleep 1; done
+          [ -s "$W/res/log" ] || { shot NO-HELPER; echo "$label: the checkout never started"; kill $apid; exit 1; }
           if [ "$mode" = never ]; then
             sleep 2; shot 1-loading; sleep 4.5; shot 2-reload-check-out
             cmd reload; sleep 2; shot 3-reloading
