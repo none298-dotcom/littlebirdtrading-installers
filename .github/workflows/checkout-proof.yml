@@ -1,15 +1,15 @@
-name: In-app checkout proof (Windows and Linux)
+name: In-app checkout proof V3 (Windows and Linux)
 
 # Proves the in-app checkout window (Stripe test page in the app-owned helper) on Windows and Linux.
 # Stripe TEST mode link only; nothing is typed into the page and no payment is made. No secrets besides the read-only source deploy key.
 on:
   push:
-    branches: [codex/checkout-proof]
+    branches: [codex/checkout-proof-v3]
   workflow_dispatch:
     inputs:
       source_ref:
         description: Branch or commit of littlebirdtrading-app
-        default: ci-checkout-proof-2026-12-01-r2
+        default: ci-checkout-proof-2026-12-01-v3
       checkout_url:
         description: Stripe TEST-mode Payment Link to open in the checkout window
         default: https://buy.stripe.com/test_bJe14n1Wng5m9RF5mH0Fi00
@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 env:
-  SOURCE_REF: ${{ inputs.source_ref || 'ci-checkout-proof-2026-12-01-r2' }}
+  SOURCE_REF: ${{ inputs.source_ref || 'ci-checkout-proof-2026-12-01-v3' }}
   CHECKOUT_URL: ${{ inputs.checkout_url || 'https://buy.stripe.com/test_bJe14n1Wng5m9RF5mH0Fi00' }}
 
 jobs:
@@ -339,3 +339,8 @@ jobs:
         shell: bash
         working-directory: android
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}./gradlew --no-daemon :core:test :desktop:test
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with:
+          name: checkout-v3-renders-${{ runner.os }}
+          path: android/desktop/build/shots-v3/
