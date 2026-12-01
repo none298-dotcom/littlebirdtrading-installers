@@ -11,13 +11,13 @@ on:
     inputs:
       source_ref:
         description: Branch or commit of littlebirdtrading-app
-        default: ci-checkout-proof-2026-12-01-v3d
+        default: ci-checkout-proof-2026-12-01-v3e
 
 permissions:
   contents: read
 
 env:
-  SOURCE_REF: ${{ inputs.source_ref || 'ci-checkout-proof-2026-12-01-v3d' }}
+  SOURCE_REF: ${{ inputs.source_ref || 'ci-checkout-proof-2026-12-01-v3e' }}
   CHECKOUT_URL: https://buy.stripe.com/test_bJe14n1Wng5m9RF5mH0Fi00
 
 jobs:
@@ -175,6 +175,7 @@ jobs:
           Start-Sleep 3
           $exe = Get-Item "android/desktop/build/compose/binaries/main/app/Little Bird Trading/Little Bird Trading.exe"
           function Pass($label, $mode) {
+            Stop-Process -Name msedge,msedgewebview2 -Force -ErrorAction SilentlyContinue
             Remove-Item "$W\pro","$W\res\log" -Force -ErrorAction SilentlyContinue; Set-Content "$W\cmd" ""; Set-Content "$W\res\mode" $mode
             '{"welcomeDone":true,"whatsNewNever":true,"trialOfferSeen":true,"trialOfferShown":true,"favorites":["US","AT"],"userName":"Sam Rivera"}' | Out-File -Encoding ascii "$W\data\settings.json"
             $tok = "A" * 43
@@ -186,6 +187,8 @@ jobs:
               Start-Sleep 2; Shot $label "1-loading"; Start-Sleep 4.5; Shot $label "2-reload-check-out"
               Cmd "reload"; Start-Sleep 2; Shot $label "3-reloading"
               Start-Sleep 5; Shot $label "4-browser-fallback-browser-in-front"
+              # The browser window that opened in front (Edge shows its own first-run page) is not part of the app: close it so the next frames show only the app.
+              Stop-Process -Name msedge,msedgewebview2 -Force -ErrorAction SilentlyContinue; Start-Sleep 2
               $a = Get-Process | Where-Object { $_.MainWindowTitle -eq "Little Bird Trading" } | Select-Object -First 1
               if ($a) { [void][W2]::SetForegroundWindow($a.MainWindowHandle); Start-Sleep 1 }
               Shot $label "4b-browser-fallback-app-page"
