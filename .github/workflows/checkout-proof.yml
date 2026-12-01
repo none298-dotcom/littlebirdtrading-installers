@@ -9,7 +9,7 @@ on:
     inputs:
       source_ref:
         description: Branch or commit of littlebirdtrading-app
-        default: ci-checkout-proof-2026-12-01
+        default: ci-checkout-proof-2026-12-01-r2
       checkout_url:
         description: Stripe TEST-mode Payment Link to open in the checkout window
         default: https://buy.stripe.com/test_bJe14n1Wng5m9RF5mH0Fi00
@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 env:
-  SOURCE_REF: ${{ inputs.source_ref || 'ci-checkout-proof-2026-12-01' }}
+  SOURCE_REF: ${{ inputs.source_ref || 'ci-checkout-proof-2026-12-01-r2' }}
   CHECKOUT_URL: ${{ inputs.checkout_url || 'https://buy.stripe.com/test_bJe14n1Wng5m9RF5mH0Fi00' }}
 
 jobs:
@@ -138,7 +138,7 @@ jobs:
           function WaitHelper($sec) { for ($i = 0; $i -lt $sec; $i++) { $h = Get-Process lbt-checkout -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($h) { return $h }; Start-Sleep 1 }; return $null }
           function HelperRect($h) { $r = New-Object W+RECT; [void][W]::GetWindowRect($h.MainWindowHandle, [ref]$r); New-Object System.Drawing.Rectangle $r.L, $r.T, ($r.R - $r.L), ($r.B - $r.T) }
           function Pass($label) {
-            $env:JAVA_TOOL_OPTIONS = "-Dlbt.api=http://127.0.0.1:8787/api/app -Dlbt.favorites=US,AT -Dlbt.checkoutDemo=$env:CHECKOUT_URL -Dlbt.checkoutDemoDelayMs=15000"
+            $env:JAVA_TOOL_OPTIONS = "-Dlbt.api=http://127.0.0.1:8787/api/app -Dlbt.favorites=US,AT -Dlbt.inAppCheckout=true -Dlbt.checkoutDemo=$env:CHECKOUT_URL -Dlbt.checkoutDemoDelayMs=15000"
             $app = Start-Process $exe.FullName -PassThru
             $h = WaitHelper 120
             if (-not $h) { Shot "$label-NO-HELPER"; Stop-Process -Id $app.Id -Force; throw "$label : the checkout window never appeared (app exited: $($app.HasExited))" }
@@ -248,7 +248,7 @@ jobs:
           set -uo pipefail
           label=$1; how=$2
           openbox & sleep 2
-          export JAVA_TOOL_OPTIONS="-Dlbt.api=http://127.0.0.1:8787/api/app -Dlbt.favorites=US,AT -Dlbt.checkoutDemo=$CHECKOUT_URL -Dlbt.checkoutDemoDelayMs=15000"
+          export JAVA_TOOL_OPTIONS="-Dlbt.api=http://127.0.0.1:8787/api/app -Dlbt.favorites=US,AT -Dlbt.inAppCheckout=true -Dlbt.checkoutDemo=$CHECKOUT_URL -Dlbt.checkoutDemoDelayMs=15000"
           export WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
           "$APP" > "shots/$label-app.log" 2>&1 & apid=$!
           hp=""; for i in $(seq 1 120); do hp=$(pgrep -f lbt-checkout-gtk | head -1); [ -n "$hp" ] && break; sleep 1; done
