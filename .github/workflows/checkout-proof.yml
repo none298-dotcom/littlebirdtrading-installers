@@ -104,6 +104,38 @@ jobs:
           if ($none.code -ne 12) { $fail += "empty stdin" }
           if ($ok.code -ne 0 -or $ok.out -notmatch "READY" -or $ok.out -notmatch "CLOSED") { $fail += "stripe test url" }
           if ($fail) { throw "protocol checks failed: $($fail -join ', ')" }
+      - name: Real helper loading page (slow server, so the loading page stays up)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          Set-Content -Path hold.py -Value "import socket,time`nsrv=socket.socket(); srv.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); srv.bind(('127.0.0.1',443)); srv.listen(50)`nkeep=[]`nwhile True:`n    c,_=srv.accept(); keep.append(c)"
+          Add-Content -Path "$env:WINDIR\System32\drivers\etc\hosts" -Value "127.0.0.1 checkout.stripe.com"
+          Start-Process python -ArgumentList "hold.py" -WindowStyle Hidden; Start-Sleep 2
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          Add-Type -TypeDefinition @"
+          using System; using System.Runtime.InteropServices;
+          public static class WL { [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r); [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }
+          "@
+          [void][WL]::SetProcessDPIAware()
+          $exe = (Resolve-Path android/desktop/native-res/windows/lbt-checkout.exe).Path
+          $psi = New-Object System.Diagnostics.ProcessStartInfo $exe, '--title "Little Bird Trading"'
+          $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
+          $p = [System.Diagnostics.Process]::Start($psi); $p.StandardInput.WriteLine("https://checkout.stripe.com/c/pay/slow-loading-page-proof"); $p.StandardInput.Close()
+          $h = $null; for ($i = 0; $i -lt 40; $i++) { $p.Refresh(); if ($p.MainWindowHandle -ne 0) { $h = $p.MainWindowHandle; break }; Start-Sleep -Milliseconds 500 }
+          if (-not $h) { throw "helper window never appeared" }
+          Start-Sleep 5
+          $r = New-Object WL+RECT; [void][WL]::GetWindowRect($h, [ref]$r)
+          $rect = New-Object System.Drawing.Rectangle $r.L, $r.T, ($r.R - $r.L), ($r.B - $r.T); Write-Host "helper window $($rect.Width)x$($rect.Height)"
+          $files = @()
+          foreach ($k in 1..3) {
+            $bmp = New-Object System.Drawing.Bitmap $rect.Width, $rect.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($rect.Location, [System.Drawing.Point]::Empty, $rect.Size)
+            $f = "shots/L-loading-$k.png"; $bmp.Save($f); $files += $f; Start-Sleep -Milliseconds 330 }
+          $same = ((Get-FileHash $files[0]).Hash -eq (Get-FileHash $files[1]).Hash) -and ((Get-FileHash $files[1]).Hash -eq (Get-FileHash $files[2]).Hash)
+          Write-Host "frames identical (dots not moving): $same"
+          Write-Host "helper still running while the server is silent: $(-not $p.HasExited)"
+          $p.Kill()
       - name: Try a larger screen so the app window fits like on a real desktop
         shell: pwsh
         run: |
@@ -255,6 +287,30 @@ jobs:
           echo "$LAST" | grep -q READY || { echo "FAIL no READY"; fail=1; }
           echo "$LAST" | grep -q CLOSED || { echo "FAIL no CLOSED"; fail=1; }
           exit $fail
+      - name: Real helper loading page (slow server, so the loading page stays up)
+        run: |
+          set +e; set -uo pipefail
+          mkdir -p shots
+          printf 'import socket\nsrv=socket.socket(); srv.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); srv.bind(("127.0.0.1",443)); srv.listen(50)\nkeep=[]\nwhile True:\n    c,_=srv.accept(); keep.append(c)\n' > hold.py
+          echo "127.0.0.1 checkout.stripe.com" | sudo tee -a /etc/hosts
+          sudo python3 hold.py & sleep 2
+          cat > loadshot.sh <<'S'
+          set -uo pipefail
+          openbox & sleep 2
+          export WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
+          printf '%s\n' "https://checkout.stripe.com/c/pay/slow-loading-page-proof" | "$HELPER" --title "Little Bird Trading" > shots/L-helper.out &
+          hp=$!; sleep 5
+          wid=$(xdotool search --pid "$hp" | tail -1); echo "helper window $wid"; xwininfo -id "$wid" | grep -E "Width|Height"
+          for k in 1 2 3; do import -window "$wid" "shots/L-loading-$k.png"; sleep 0.33; done
+          import -window root shots/L-loading-desktop.png
+          echo "pixels that differ between frame 1 and 2: $(compare -metric AE shots/L-loading-1.png shots/L-loading-2.png null: 2>&1)"
+          echo "pixels that differ between frame 2 and 3: $(compare -metric AE shots/L-loading-2.png shots/L-loading-3.png null: 2>&1)"
+          kill -0 $hp 2>/dev/null && echo "helper still running while the server is silent"
+          kill $hp; pkill openbox
+          S
+          export HELPER="$PWD/android/desktop/native-res/linux/lbt-checkout-gtk"
+          xvfb-run -a -s "-screen 0 1440x960x24" bash loadshot.sh
+          cat shots/L-helper.out
       - name: Run the app, open checkout, photograph it, click Close, press Escape
         run: |
           set +e; set -uo pipefail
