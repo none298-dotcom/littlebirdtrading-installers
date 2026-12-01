@@ -268,6 +268,8 @@ jobs:
             xdotool windowfocus "$wid"; sleep 1; xdotool key Escape
           fi
           sleep 4
+          xdotool mousemove 300 600; sleep 1; xdotool mousemove 700 650; sleep 4
+          echo "$label windows named Little Bird Trading after close: $(xdotool search --onlyvisible --name "Little Bird Trading" | wc -l) (the app window should be the only one)"
           import -window root "shots/$label-4-after-close.png"
           still=$(pgrep -f lbt-checkout-gtk | head -1); up=0; kill -0 $apid 2>/dev/null && up=1
           kill $apid 2>/dev/null; pkill -f lbt-checkout-gtk; pkill openbox
