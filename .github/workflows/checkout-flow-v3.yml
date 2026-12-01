@@ -59,7 +59,7 @@ jobs:
           set -uo pipefail
           label=$1; mode=$2; W=$3
           openbox & sleep 2
-          rm -f "$W/pro" "$W/res/log"; : > "$W/cmd"; echo "$mode" > "$W/res/mode"
+          rm -f "$W/pro" "$W/res/log" "$W/pro.attach" "$W/pro.attached"; : > "$W/cmd"; [ "$mode" = attach ] && touch "$W/pro.attach"; if [ "$mode" = attach ]; then echo loads > "$W/res/mode"; else echo "$mode" > "$W/res/mode"; fi
           echo '{"welcomeDone":true,"whatsNewNever":true,"trialOfferSeen":true,"trialOfferShown":true,"favorites":["US","AT"],"userName":"Sam Rivera"}' > "$W/data/settings.json"
           TOK=$(printf 'A%.0s' $(seq 1 43))
           export JAVA_TOOL_OPTIONS="-Dlbt.api=http://127.0.0.1:8787/api/app -Dlbt.dir=$W/data -Dlbt.token=$TOK -Dlbt.checkoutHelperDir=$W/res -Dlbt.demoCmdFile=$W/cmd -Dlbt.checkoutDemo=$CHECKOUT_URL -Dlbt.checkoutDemoDelayMs=25000 -Dlbt.inAppCheckout=true"
