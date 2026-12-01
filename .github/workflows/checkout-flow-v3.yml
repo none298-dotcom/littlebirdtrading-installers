@@ -59,7 +59,11 @@ jobs:
           set -uo pipefail
           label=$1; mode=$2; W=$3
           openbox & sleep 2
-          rm -f "$W/pro" "$W/res/log" "$W/pro.attach" "$W/pro.attached"; : > "$W/cmd"; [ "$mode" = attach ] && touch "$W/pro.attach"; if [ "$mode" = attach ]; then echo loads > "$W/res/mode"; else echo "$mode" > "$W/res/mode"; fi
+          # A real browser for the browser-forced pass: Chrome (preinstalled on the runner) is made the default and also put first on PATH as xdg-open.
+          BR=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium-browser || command -v chromium || command -v firefox || true)
+          mkdir -p "$W/bin"; printf '#!/bin/bash\nexec "%s" --no-first-run --no-default-browser-check --disable-gpu --user-data-dir="%s/browser-profile" "$@" >/dev/null 2>&1 &\n' "$BR" "$W" > "$W/bin/xdg-open"; chmod +x "$W/bin/xdg-open"
+          export PATH="$W/bin:$PATH" BROWSER="$W/bin/xdg-open"; echo "browser: $BR" > "$W/shots/$label-browser.txt"
+          rm -f "$W/pro" "$W/res/log" "$W/pro.attach" "$W/pro.attached"; : > "$W/cmd"; [ "$mode" = attach ] && touch "$W/pro.attach"; if [ "$mode" = attach ]; then echo loads > "$W/res/mode"; elif [ "$mode" = browser ]; then echo never > "$W/res/mode"; else echo "$mode" > "$W/res/mode"; fi
           echo '{"welcomeDone":true,"whatsNewNever":true,"trialOfferSeen":true,"trialOfferShown":true,"favorites":["US","AT"],"userName":"Sam Rivera"}' > "$W/data/settings.json"
           TOK=$(printf 'A%.0s' $(seq 1 43))
           export JAVA_TOOL_OPTIONS="-Dlbt.api=http://127.0.0.1:8787/api/app -Dlbt.dir=$W/data -Dlbt.token=$TOK -Dlbt.checkoutHelperDir=$W/res -Dlbt.demoCmdFile=$W/cmd -Dlbt.checkoutDemo=$CHECKOUT_URL -Dlbt.checkoutDemoDelayMs=25000 -Dlbt.inAppCheckout=true"
@@ -76,6 +80,13 @@ jobs:
             cmd close; sleep 2; shot 6-sure-review-and-email
             cmd back; sleep 1; cmd emailok; cmd close; sleep 2; shot 7-sure-review-only
             cmd maybelater; sleep 2; shot 8-back-on-the-start-page
+          elif [ "$mode" = browser ]; then
+            sleep 6.5; cmd reload; sleep 14; shot 1-browser-fallback-browser-in-front
+            touch "$W/pro"; sleep 1; shot 2-payment-seen-browser-still-open
+            sleep 6; app=$(xdotool search --onlyvisible --name "Little Bird Trading" | head -1); xdotool windowactivate "$app" 2>/dev/null; sleep 2; shot 3-thank-you-in-the-app
+            cmd emailok; cmd stars; sleep 2; cmd reviewclose; sleep 1.5; cmd close; sleep 3; shot 4-unlocked-home
+            cmd tab:Account; sleep 2; shot 5-unlocked-settings
+            cmd tab:Automate; sleep 2; shot 6-unlocked-automate
           elif [ "$mode" = attach ]; then
             sleep 4; touch "$W/pro"; sleep 10; shot 1-thank-you-signed-in-different-email
             cmd close; sleep 2; shot 2-sure-both-with-attach-block
@@ -99,7 +110,8 @@ jobs:
           xvfb-run -a -s "-screen 0 1440x960x24" bash "$W/run.sh" A never "$W"; rcA=$?
           xvfb-run -a -s "-screen 0 1440x960x24" bash "$W/run.sh" B loads "$W"; rcB=$?
           xvfb-run -a -s "-screen 0 1440x960x24" bash "$W/run.sh" C attach "$W"; rcC=$?
-          ls -l "$W/shots"; exit $((rcA + rcB + rcC))
+          xvfb-run -a -s "-screen 0 1440x960x24" bash "$W/run.sh" D browser "$W"; rcD=$?
+          ls -l "$W/shots"; exit $((rcA + rcB + rcC + rcD))
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
@@ -205,6 +217,15 @@ jobs:
               Cmd "close"; Start-Sleep 2; Shot $label "6-sure-review-and-email"
               Cmd "back"; Start-Sleep 1; Cmd "emailok"; Cmd "close"; Start-Sleep 2; Shot $label "7-sure-review-only"
               Cmd "maybelater"; Start-Sleep 2; Shot $label "8-back-on-the-start-page"
+            } elseif ($mode -eq "browser") {
+              Start-Sleep 6.5; Cmd "reload"; Start-Sleep 16; Shot $label "1-browser-fallback-browser-in-front"
+              New-Item -ItemType File "$W\\pro" | Out-Null; Start-Sleep 1; Shot $label "2-payment-seen-browser-still-open"
+              Start-Sleep 6; $a = Get-Process | Where-Object { $_.MainWindowTitle -eq "Little Bird Trading" } | Select-Object -First 1
+              if ($a) { [void][W2]::SetForegroundWindow($a.MainWindowHandle); Start-Sleep 2 }
+              Shot $label "3-thank-you-in-the-app"
+              Cmd "emailok"; Cmd "stars"; Start-Sleep 2; Cmd "reviewclose"; Start-Sleep 1.5; Cmd "close"; Start-Sleep 3; Shot $label "4-unlocked-home"
+              Cmd "tab:Account"; Start-Sleep 2; Shot $label "5-unlocked-settings"
+              Cmd "tab:Automate"; Start-Sleep 2; Shot $label "6-unlocked-automate"
             } elseif ($mode -eq "attach") {
               Start-Sleep 4; New-Item -ItemType File "$W\pro" | Out-Null; Start-Sleep 10; Shot $label "1-thank-you-signed-in-different-email"
               Cmd "close"; Start-Sleep 2; Shot $label "2-sure-both-with-attach-block"
@@ -232,6 +253,7 @@ jobs:
           Pass "A" "never"
           Pass "B" "loads"
           Pass "C" "attach"
+          Pass "D" "browser"
           Get-ChildItem "$W\shots" | Format-Table Name,Length
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
