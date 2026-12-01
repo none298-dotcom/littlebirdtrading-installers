@@ -244,7 +244,7 @@ jobs:
           set -uo pipefail
           label=$1; how=$2
           openbox & sleep 2
-          export JAVA_TOOL_OPTIONS="-Dlbt.api=http://127.0.0.1:8787/api/app -Dlbt.favorites=US,AT -Dlbt.inAppCheckout=true -Dlbt.checkoutDemo=$CHECKOUT_URL -Dlbt.checkoutDemoDelayMs=15000"
+          export JAVA_TOOL_OPTIONS="-Dlbt.api=http://127.0.0.1:8787/api/app -Dlbt.favorites=US,AT -Dlbt.debugCheckout=1 -Dlbt.inAppCheckout=true -Dlbt.checkoutDemo=$CHECKOUT_URL -Dlbt.checkoutDemoDelayMs=15000"
           export WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
           "$APP" > "shots/$label-app.log" 2>&1 & apid=$!
           hp=""; for i in $(seq 1 120); do hp=$(pgrep -f lbt-checkout-gtk | head -1); [ -n "$hp" ] && break; sleep 1; done
