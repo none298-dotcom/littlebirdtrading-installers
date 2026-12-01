@@ -296,21 +296,27 @@ jobs:
           sudo python3 hold.py & sleep 2
           cat > loadshot.sh <<'S'
           set -uo pipefail
+          v=$1
           openbox & sleep 2
-          export WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
-          printf '%s\n' "https://checkout.stripe.com/c/pay/slow-loading-page-proof" | "$HELPER" --title "Little Bird Trading" > shots/L-helper.out &
+          case "$v" in
+            a) export WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 ;;
+            b) export LIBGL_ALWAYS_SOFTWARE=1 ;;
+            c) export WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11 ;;
+          esac
+          export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
+          printf '%s\n' "https://checkout.stripe.com/c/pay/slow-loading-page-proof" | "$HELPER" --title "Little Bird Trading" > shots/L-helper-$v.out &
           hp=$!; sleep 5
-          wid=$(xdotool search --pid "$hp" | tail -1); echo "helper window $wid"; xwininfo -id "$wid" | grep -E "Width|Height"
-          for k in 1 2 3; do import -window "$wid" "shots/L-loading-$k.png"; sleep 0.33; done
-          import -window root shots/L-loading-desktop.png
-          echo "pixels that differ between frame 1 and 2: $(compare -metric AE shots/L-loading-1.png shots/L-loading-2.png null: 2>&1)"
-          echo "pixels that differ between frame 2 and 3: $(compare -metric AE shots/L-loading-2.png shots/L-loading-3.png null: 2>&1)"
-          kill -0 $hp 2>/dev/null && echo "helper still running while the server is silent"
+          wid=$(xdotool search --pid "$hp" | tail -1); echo "variant $v helper window $wid"
+          xdotool mousemove 300 300; sleep 0.3
+          for k in 1 2 3 4 5 6; do import -window "$wid" "shots/L-$v-loading-$k.png"; sleep 0.33; done
+          import -window root "shots/L-$v-loading-desktop.png"
+          for k in 2 3 4 5 6; do echo "variant $v pixels differing frame 1 vs $k: $(compare -metric AE shots/L-$v-loading-1.png shots/L-$v-loading-$k.png null: 2>&1)"; done
+          kill -0 $hp 2>/dev/null && echo "variant $v helper still running while the server is silent"
           kill $hp; pkill openbox
           S
           export HELPER="$PWD/android/desktop/native-res/linux/lbt-checkout-gtk"
-          xvfb-run -a -s "-screen 0 1440x960x24" bash loadshot.sh
-          cat shots/L-helper.out
+          for v in a b c; do xvfb-run -a -s "-screen 0 1440x960x24" bash loadshot.sh $v; sleep 1; done
+          cp shots/L-a-loading-1.png shots/L-loading-1.png; cp shots/L-a-loading-2.png shots/L-loading-2.png; cp shots/L-a-loading-3.png shots/L-loading-3.png
       - name: Run the app, open checkout, photograph it, click Close, press Escape
         run: |
           set +e; set -uo pipefail
