@@ -1,0 +1,192 @@
+name: Checkout flow V3, real app (Windows and Linux)
+
+# Runs the REAL app on the runners against a loopback stub server and photographs the V3 pages: Loading, Reload Check Out, browser fallback,
+# thank-you after a confirmed payment, the three are-you-sure pages and the review page. The helper is a test double (a tiny program that never
+# loads, or loads at once) so the 5-second timers can be seen; the real Windows and Linux helpers are proven by checkout-proof.yml.
+# Local-only controls in the app (-Dlbt.demoCmdFile, only with a 127.0.0.1 server) press Reload, Close, Back, Maybe Later and the stars.
+on:
+  push:
+    branches: [codex/checkout-proof-v3]
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Branch or commit of littlebirdtrading-app
+        default: ci-checkout-proof-2026-12-01-v3b
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_REF: ${{ inputs.source_ref || 'ci-checkout-proof-2026-12-01-v3b' }}
+  CHECKOUT_URL: https://buy.stripe.com/test_bJe14n1Wng5m9RF5mH0Fi00
+
+jobs:
+  flow-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: none298-dotcom/littlebirdtrading-app
+          ref: ${{ env.SOURCE_REF }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: ci
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb openbox xdotool imagemagick x11-utils
+          echo "source: $(git rev-parse HEAD) $(git log -1 --pretty=%s)"
+      - name: Build the app folder
+        working-directory: android
+        run: ./gradlew --no-daemon :desktop:createDistributable -Pdistribution=direct
+      - name: Run the real app through the V3 flow and photograph it
+        run: |
+          set +e; set -uo pipefail
+          W="$PWD/flow"; mkdir -p "$W/res" "$W/shots" "$W/data"; : > "$W/cmd"
+          printf '#!/bin/bash\nd=$(dirname "$0"); mode=$(cat "$d/mode" 2>/dev/null)\necho started >> "$d/log"\nif [ "$mode" = loads ]; then echo "READY 1"; echo LOADED; fi\nread url\nsleep 3600\n' > "$W/res/lbt-checkout-gtk"
+          chmod +x "$W/res/lbt-checkout-gtk"
+          python3 ci/mock/flow_server.py ci/mock/markets.json "$W/pro" & sleep 2
+          export HOME="$W/home" XDG_DATA_HOME="$W/home/.local/share"; mkdir -p "$HOME"
+          app="$PWD/android/desktop/build/compose/binaries/main/app/Little Bird Trading/bin/Little Bird Trading"
+          chmod +x "$(dirname "$app")"/* || true
+          cat > "$W/run.sh" <<'RUN'
+          set -uo pipefail
+          label=$1; mode=$2; W=$3
+          openbox & sleep 2
+          rm -f "$W/pro" "$W/log"; : > "$W/cmd"; echo "$mode" > "$W/res/mode"
+          echo '{"welcomeDone":true,"whatsNewNever":true,"trialOfferSeen":true,"trialOfferShown":true,"favorites":["US","AT"],"userName":"Sam Rivera"}' > "$W/data/settings.json"
+          TOK=$(printf 'A%.0s' $(seq 1 43))
+          export JAVA_TOOL_OPTIONS="-Dlbt.api=http://127.0.0.1:8787/api/app -Dlbt.dir=$W/data -Dlbt.token=$TOK -Dlbt.checkoutHelperDir=$W/res -Dlbt.demoCmdFile=$W/cmd -Dlbt.checkoutDemo=$CHECKOUT_URL -Dlbt.checkoutDemoDelayMs=25000 -Dlbt.inAppCheckout=true"
+          "$APP" > "$W/shots/$label-app.log" 2>&1 & apid=$!
+          shot() { import -window root "$W/shots/$label-$1.png"; }
+          cmd() { echo "$1" >> "$W/cmd"; }
+          for i in $(seq 1 120); do [ -s "$W/log" ] && break; sleep 1; done
+          [ -s "$W/log" ] || { shot NO-HELPER; echo "$label: the checkout never started"; kill $apid; exit 1; }
+          if [ "$mode" = never ]; then
+            sleep 2; shot 1-loading; sleep 4.5; shot 2-reload-check-out
+            cmd reload; sleep 2; shot 3-reloading
+            sleep 5; shot 4-browser-fallback-page
+            touch "$W/pro"; sleep 9; shot 5-thank-you-after-confirmed-payment
+            cmd close; sleep 2; shot 6-sure-review-and-email
+            cmd back; sleep 1; cmd emailok; cmd close; sleep 2; shot 7-sure-review-only
+            cmd maybelater; sleep 2; shot 8-back-on-the-start-page
+          else
+            sleep 4; shot 1-window-open-waiting-locked
+            touch "$W/pro"; for i in 1 2 3 4 5 6 7 8 9; do sleep 0.8; shot "2-payment-confirmed-moment-0$i"; done
+            sleep 1; shot 3-thank-you-after-window-payment
+            cmd stars; sleep 2; shot 4-review-page-inside-app
+            cmd reviewclose; sleep 2; shot 5-back-on-thank-you-after-review
+            cmd close; sleep 2; shot 6-sure-email-only
+            cmd emailok; cmd close; sleep 3; shot 7-after-close-home-unlocked
+            cmd tab:Account; sleep 2; shot 8-after-close-settings
+            cmd tab:Automate; sleep 2; shot 9-after-close-automate-open
+          fi
+          kill $apid 2>/dev/null; pkill -f lbt-checkout-gtk; pkill openbox
+          RUN
+          export APP="$app" CHECKOUT_URL
+          xvfb-run -a -s "-screen 0 1280x860x24" bash "$W/run.sh" A never "$W"; rcA=$?
+          xvfb-run -a -s "-screen 0 1280x860x24" bash "$W/run.sh" B loads "$W"; rcB=$?
+          ls -l "$W/shots"; exit $((rcA + rcB))
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with:
+          name: checkout-flow-v3-linux
+          path: flow/shots/
+
+  flow-windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: none298-dotcom/littlebirdtrading-app
+          ref: ${{ env.SOURCE_REF }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: ci
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build the app folder
+        working-directory: android
+        shell: bash
+        run: ./gradlew --no-daemon :desktop:createDistributable -Pdistribution=direct
+      - name: Run the real app through the V3 flow and photograph it
+        shell: pwsh
+        run: |
+          $W = Join-Path $PWD "flow"; New-Item -ItemType Directory -Force "$W\res","$W\shots","$W\data" | Out-Null
+          # Helper test double: never loads (mode never) or loads at once (mode loads).
+          @'
+          using System; using System.IO; using System.Threading;
+          class P { static void Main() {
+            string d = AppDomain.CurrentDomain.BaseDirectory; string mode = "";
+            try { mode = File.ReadAllText(Path.Combine(d, "mode")).Trim(); } catch { }
+            File.AppendAllText(Path.Combine(d, "log"), "started\n");
+            if (mode == "loads") { Console.WriteLine("READY 1"); Console.WriteLine("LOADED"); Console.Out.Flush(); }
+            Console.In.ReadLine(); Thread.Sleep(Timeout.Infinite); } }
+          '@ | Set-Content "$W\helper.cs"
+          & "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:"$W\res\lbt-checkout.exe" "$W\helper.cs"
+          if (-not (Test-Path "$W\res\lbt-checkout.exe")) { throw "could not build the helper double" }
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          Add-Type -TypeDefinition @"
+          using System; using System.Runtime.InteropServices;
+          public static class W2 { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }
+          "@
+          [void][W2]::SetProcessDPIAware()
+          function Shot($label, $name) { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("$W\shots\$label-$name.png") }
+          function Cmd($t) { Add-Content -Path "$W\cmd" -Value $t }
+          Start-Process python -ArgumentList "ci/mock/flow_server.py","ci/mock/markets.json","$W\pro" -WindowStyle Hidden
+          Start-Sleep 3
+          $exe = Get-Item "android/desktop/build/compose/binaries/main/app/Little Bird Trading/Little Bird Trading.exe"
+          function Pass($label, $mode) {
+            Remove-Item "$W\pro","$W\res\log" -Force -ErrorAction SilentlyContinue; Set-Content "$W\cmd" ""; Set-Content "$W\res\mode" $mode
+            '{"welcomeDone":true,"whatsNewNever":true,"trialOfferSeen":true,"trialOfferShown":true,"favorites":["US","AT"],"userName":"Sam Rivera"}' | Out-File -Encoding ascii "$W\data\settings.json"
+            $tok = "A" * 43
+            $env:JAVA_TOOL_OPTIONS = "-Dlbt.api=http://127.0.0.1:8787/api/app -Dlbt.dir=$W\data -Dlbt.token=$tok -Dlbt.checkoutHelperDir=$W\res -Dlbt.demoCmdFile=$W\cmd -Dlbt.checkoutDemo=$env:CHECKOUT_URL -Dlbt.checkoutDemoDelayMs=25000 -Dlbt.inAppCheckout=true"
+            $app = Start-Process $exe.FullName -PassThru
+            for ($i = 0; $i -lt 120 -and -not (Test-Path "$W\res\log"); $i++) { Start-Sleep 1 }
+            if (-not (Test-Path "$W\res\log")) { Shot $label "NO-HELPER"; Stop-Process -Id $app.Id -Force; throw "$label : the checkout never started" }
+            if ($mode -eq "never") {
+              Start-Sleep 2; Shot $label "1-loading"; Start-Sleep 4.5; Shot $label "2-reload-check-out"
+              Cmd "reload"; Start-Sleep 2; Shot $label "3-reloading"
+              Start-Sleep 5; Shot $label "4-browser-fallback-browser-in-front"
+              $a = Get-Process | Where-Object { $_.MainWindowTitle -eq "Little Bird Trading" } | Select-Object -First 1
+              if ($a) { [void][W2]::SetForegroundWindow($a.MainWindowHandle); Start-Sleep 1 }
+              Shot $label "4b-browser-fallback-app-page"
+              New-Item -ItemType File "$W\pro" | Out-Null; Start-Sleep 9; Shot $label "5-thank-you-after-confirmed-payment"
+              Cmd "close"; Start-Sleep 2; Shot $label "6-sure-review-and-email"
+              Cmd "back"; Start-Sleep 1; Cmd "emailok"; Cmd "close"; Start-Sleep 2; Shot $label "7-sure-review-only"
+              Cmd "maybelater"; Start-Sleep 2; Shot $label "8-back-on-the-start-page"
+            } else {
+              Start-Sleep 4; Shot $label "1-window-open-waiting-locked"
+              New-Item -ItemType File "$W\pro" | Out-Null
+              1..9 | ForEach-Object { Start-Sleep -Milliseconds 800; Shot $label "2-payment-confirmed-moment-0$_" }
+              Start-Sleep 1; Shot $label "3-thank-you-after-window-payment"
+              Cmd "stars"; Start-Sleep 2; Shot $label "4-review-page-inside-app"
+              Cmd "reviewclose"; Start-Sleep 2; Shot $label "5-back-on-thank-you-after-review"
+              Cmd "close"; Start-Sleep 2; Shot $label "6-sure-email-only"
+              Cmd "emailok"; Cmd "close"; Start-Sleep 3; Shot $label "7-after-close-home-unlocked"
+              Cmd "tab:Account"; Start-Sleep 2; Shot $label "8-after-close-settings"
+              Cmd "tab:Automate"; Start-Sleep 2; Shot $label "9-after-close-automate-open"
+            }
+            Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue; Stop-Process -Name lbt-checkout -Force -ErrorAction SilentlyContinue; Start-Sleep 2
+          }
+          Pass "A" "never"
+          Pass "B" "loads"
+          Get-ChildItem "$W\shots" | Format-Table Name,Length
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with:
+          name: checkout-flow-v3-windows
+          path: flow/shots/
