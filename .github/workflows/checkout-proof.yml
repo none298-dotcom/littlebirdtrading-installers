@@ -9,7 +9,7 @@ on:
     inputs:
       source_ref:
         description: Branch or commit of littlebirdtrading-app
-        default: ci-checkout-proof-2026-12-01-v3
+        default: ci-checkout-proof-2026-12-01-v3l
       checkout_url:
         description: Stripe TEST-mode Payment Link to open in the checkout window
         default: https://buy.stripe.com/test_bJe14n1Wng5m9RF5mH0Fi00
@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 env:
-  SOURCE_REF: ${{ inputs.source_ref || 'ci-checkout-proof-2026-12-01-v3' }}
+  SOURCE_REF: ${{ inputs.source_ref || 'ci-checkout-proof-2026-12-01-v3l' }}
   CHECKOUT_URL: ${{ inputs.checkout_url || 'https://buy.stripe.com/test_bJe14n1Wng5m9RF5mH0Fi00' }}
 
 jobs:
