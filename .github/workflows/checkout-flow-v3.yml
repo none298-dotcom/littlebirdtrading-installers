@@ -63,6 +63,9 @@ jobs:
           BR=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium-browser || command -v chromium || command -v firefox || true)
           mkdir -p "$W/bin"; printf '#!/bin/bash\nexec "%s" --no-first-run --no-default-browser-check --disable-gpu --user-data-dir="%s/browser-profile" "$@" >/dev/null 2>&1 &\n' "$BR" "$W" > "$W/bin/xdg-open"; chmod +x "$W/bin/xdg-open"
           export PATH="$W/bin:$PATH" BROWSER="$W/bin/xdg-open"; echo "browser: $BR" > "$W/shots/$label-browser.txt"
+          # the app opens the page through java.awt.Desktop (GIO), so make Chrome the real default https handler too
+          mkdir -p "$HOME/.config"; echo "--no-first-run --no-default-browser-check --disable-gpu --user-data-dir=$W/browser-profile" > "$HOME/.config/chrome-flags.conf"
+          xdg-settings set default-web-browser google-chrome.desktop 2>&1 | tail -1 >> "$W/shots/$label-browser.txt"; xdg-mime default google-chrome.desktop x-scheme-handler/https x-scheme-handler/http 2>&1 | tail -1 >> "$W/shots/$label-browser.txt"
           rm -f "$W/pro" "$W/res/log" "$W/pro.attach" "$W/pro.attached"; : > "$W/cmd"; [ "$mode" = attach ] && touch "$W/pro.attach"; if [ "$mode" = attach ]; then echo loads > "$W/res/mode"; elif [ "$mode" = browser ]; then echo never > "$W/res/mode"; else echo "$mode" > "$W/res/mode"; fi
           echo '{"welcomeDone":true,"whatsNewNever":true,"trialOfferSeen":true,"trialOfferShown":true,"favorites":["US","AT"],"userName":"Sam Rivera"}' > "$W/data/settings.json"
           TOK=$(printf 'A%.0s' $(seq 1 43))
@@ -81,7 +84,9 @@ jobs:
             cmd back; sleep 1; cmd emailok; cmd close; sleep 2; shot 7-sure-review-only
             cmd maybelater; sleep 2; shot 8-back-on-the-start-page
           elif [ "$mode" = browser ]; then
-            sleep 6.5; cmd reload; sleep 14; shot 1-browser-fallback-browser-in-front
+            sleep 6.5; cmd reload; sleep 14
+            cw=$(xdotool search --onlyvisible --class chrome | head -1); echo "chrome processes: $(pgrep -c chrome); visible chrome window: ${cw:-none}; xdg-open wrapper was called: $(ls "$W/browser-profile" >/dev/null 2>&1 && echo profile-created || echo no-profile)" >> "$W/shots/$label-browser.txt"
+            [ -n "$cw" ] && { xdotool windowactivate "$cw" 2>/dev/null; xdotool windowraise "$cw" 2>/dev/null; sleep 2; }; shot 1-browser-fallback-browser-in-front
             touch "$W/pro"; sleep 1; shot 2-payment-seen-browser-still-open
             sleep 6; app=$(xdotool search --onlyvisible --name "Little Bird Trading" | head -1); xdotool windowactivate "$app" 2>/dev/null; sleep 2; shot 3-thank-you-in-the-app
             cmd emailok; cmd stars; sleep 2; cmd reviewclose; sleep 1.5; cmd close; sleep 3; shot 4-unlocked-home
