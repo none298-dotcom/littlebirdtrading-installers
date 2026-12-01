@@ -20,6 +20,26 @@ def handler(markets, state_file):
                            "guides": [], "checkedAt": server.iso(server.datetime.now(server.timezone.utc)), "offlineDays": 14}, 200)
                 return
             super().do_GET()
+
+        def do_POST(self):
+            path = urlsplit(self.path).path
+            auth = self.headers.get("Authorization")
+            if path == "/api/app/install/entitlement":
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                attachable = bool(auth) and os.path.exists(state_file + ".attach") and not os.path.exists(state_file + ".attached")
+                pro = os.path.exists(state_file)
+                body = {"signedIn": False, "accountId": None, "email": None, "source": "install", "pro": pro, "markets": "all" if pro else [], "guides": [], "guideEditions": {},
+                        "orders": ["cs_test_1"] if pro else [], "checkedAt": server.iso(server.datetime.now(server.timezone.utc)), "offlineDays": 14}
+                if auth:
+                    body["attachable"] = ["cs_test_1"] if attachable else []
+                    if attachable: body["attachableEmail"] = "sam.rivera@example.com"
+                self.send(body, 200); return
+            if path == "/api/app/install/attach":
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                if not auth: self.send({"error": "Sign in first."}, 401); return
+                open(state_file + ".attached", "w").write("1")
+                self.send({"ok": True, "attached": ["cs_test_1"], "skipped": []}, 200); return
+            super().do_POST()
     return Handler
 
 

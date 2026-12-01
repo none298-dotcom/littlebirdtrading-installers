@@ -11,13 +11,13 @@ on:
     inputs:
       source_ref:
         description: Branch or commit of littlebirdtrading-app
-        default: ci-checkout-proof-2026-12-01-v3f
+        default: ci-checkout-proof-2026-12-01-v3g
 
 permissions:
   contents: read
 
 env:
-  SOURCE_REF: ${{ inputs.source_ref || 'ci-checkout-proof-2026-12-01-v3f' }}
+  SOURCE_REF: ${{ inputs.source_ref || 'ci-checkout-proof-2026-12-01-v3g' }}
   CHECKOUT_URL: https://buy.stripe.com/test_bJe14n1Wng5m9RF5mH0Fi00
 
 jobs:
@@ -76,6 +76,12 @@ jobs:
             cmd close; sleep 2; shot 6-sure-review-and-email
             cmd back; sleep 1; cmd emailok; cmd close; sleep 2; shot 7-sure-review-only
             cmd maybelater; sleep 2; shot 8-back-on-the-start-page
+          elif [ "$mode" = attach ]; then
+            sleep 4; touch "$W/pro"; sleep 10; shot 1-thank-you-signed-in-different-email
+            cmd close; sleep 2; shot 2-sure-both-with-attach-block
+            cmd attachyes; sleep 1; shot 3-attach-done
+            sleep 3.5; shot 4-after-attach-review-ask
+            cmd stars; sleep 2; cmd reviewclose; sleep 2; shot 5-after-review-flow-ended-home
           else
             sleep 4; shot 1-window-open-waiting-locked
             touch "$W/pro"; for i in 1 2 3 4 5 6 7 8 9; do sleep 0.8; shot "2-payment-confirmed-moment-0$i"; done
@@ -92,7 +98,8 @@ jobs:
           export APP="$app" CHECKOUT_URL
           xvfb-run -a -s "-screen 0 1440x960x24" bash "$W/run.sh" A never "$W"; rcA=$?
           xvfb-run -a -s "-screen 0 1440x960x24" bash "$W/run.sh" B loads "$W"; rcB=$?
-          ls -l "$W/shots"; exit $((rcA + rcB))
+          xvfb-run -a -s "-screen 0 1440x960x24" bash "$W/run.sh" C attach "$W"; rcC=$?
+          ls -l "$W/shots"; exit $((rcA + rcB + rcC))
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
@@ -176,7 +183,7 @@ jobs:
           $exe = Get-Item "android/desktop/build/compose/binaries/main/app/Little Bird Trading/Little Bird Trading.exe"
           function Pass($label, $mode) {
             Stop-Process -Name msedge,msedgewebview2,"Little Bird Trading",java,javaw -Force -ErrorAction SilentlyContinue; Start-Sleep 5
-            Remove-Item "$W\pro","$W\res\log" -Force -ErrorAction SilentlyContinue; Set-Content "$W\cmd" ""; Set-Content "$W\res\mode" $mode
+            Remove-Item "$W\pro","$W\res\log","$W\pro.attach","$W\pro.attached" -Force -ErrorAction SilentlyContinue; Set-Content "$W\cmd" ""; if ($mode -eq "attach") { New-Item -ItemType File "$W\pro.attach" | Out-Null; Set-Content "$W\res\mode" "loads" } else { Set-Content "$W\res\mode" $mode }
             '{"welcomeDone":true,"whatsNewNever":true,"trialOfferSeen":true,"trialOfferShown":true,"favorites":["US","AT"],"userName":"Sam Rivera"}' | Out-File -Encoding ascii "$W\data\settings.json"
             $tok = "A" * 43
             $env:JAVA_TOOL_OPTIONS = "-Dlbt.api=http://127.0.0.1:8787/api/app -Dlbt.dir=$W\data -Dlbt.token=$tok -Dlbt.checkoutHelperDir=$W\res -Dlbt.demoCmdFile=$W\cmd -Dlbt.checkoutDemo=$env:CHECKOUT_URL -Dlbt.checkoutDemoDelayMs=25000 -Dlbt.inAppCheckout=true"
@@ -198,6 +205,12 @@ jobs:
               Cmd "close"; Start-Sleep 2; Shot $label "6-sure-review-and-email"
               Cmd "back"; Start-Sleep 1; Cmd "emailok"; Cmd "close"; Start-Sleep 2; Shot $label "7-sure-review-only"
               Cmd "maybelater"; Start-Sleep 2; Shot $label "8-back-on-the-start-page"
+            } elseif ($mode -eq "attach") {
+              Start-Sleep 4; New-Item -ItemType File "$W\pro" | Out-Null; Start-Sleep 10; Shot $label "1-thank-you-signed-in-different-email"
+              Cmd "close"; Start-Sleep 2; Shot $label "2-sure-both-with-attach-block"
+              Cmd "attachyes"; Start-Sleep 1; Shot $label "3-attach-done"
+              Start-Sleep 3.5; Shot $label "4-after-attach-review-ask"
+              Cmd "stars"; Start-Sleep 2; Cmd "reviewclose"; Start-Sleep 2; Shot $label "5-after-review-flow-ended-home"
             } else {
               Start-Sleep 4; Shot $label "1-window-open-waiting-locked"
               New-Item -ItemType File "$W\pro" | Out-Null
@@ -218,6 +231,7 @@ jobs:
           reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v SyncDisabled /t REG_DWORD /d 1 /f | Out-Null
           Pass "A" "never"
           Pass "B" "loads"
+          Pass "C" "attach"
           Get-ChildItem "$W\shots" | Format-Table Name,Length
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
