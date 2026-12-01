@@ -11,13 +11,13 @@ on:
     inputs:
       source_ref:
         description: Branch or commit of littlebirdtrading-app
-        default: ci-checkout-proof-2026-12-01-v3c
+        default: ci-checkout-proof-2026-12-01-v3d
 
 permissions:
   contents: read
 
 env:
-  SOURCE_REF: ${{ inputs.source_ref || 'ci-checkout-proof-2026-12-01-v3c' }}
+  SOURCE_REF: ${{ inputs.source_ref || 'ci-checkout-proof-2026-12-01-v3d' }}
   CHECKOUT_URL: https://buy.stripe.com/test_bJe14n1Wng5m9RF5mH0Fi00
 
 jobs:
@@ -90,8 +90,8 @@ jobs:
           kill $apid 2>/dev/null; pkill -f lbt-checkout-gtk; pkill openbox
           RUN
           export APP="$app" CHECKOUT_URL
-          xvfb-run -a -s "-screen 0 1280x860x24" bash "$W/run.sh" A never "$W"; rcA=$?
-          xvfb-run -a -s "-screen 0 1280x860x24" bash "$W/run.sh" B loads "$W"; rcB=$?
+          xvfb-run -a -s "-screen 0 1440x960x24" bash "$W/run.sh" A never "$W"; rcA=$?
+          xvfb-run -a -s "-screen 0 1440x960x24" bash "$W/run.sh" B loads "$W"; rcB=$?
           ls -l "$W/shots"; exit $((rcA + rcB))
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
@@ -119,6 +119,31 @@ jobs:
         working-directory: android
         shell: bash
         run: ./gradlew --no-daemon :desktop:createDistributable -Pdistribution=direct
+      - name: Try a larger screen so the app window fits like on a real desktop
+        shell: pwsh
+        run: |
+          Add-Type -TypeDefinition @"
+          using System; using System.Runtime.InteropServices;
+          public static class Disp {
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)] public struct DEVMODE {
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+              public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra; public int dmFields; public int dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+              public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+              public short dmLogPixels; public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency, dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight; }
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)] public static extern bool EnumDisplaySettings(string dev, int mode, ref DEVMODE dm);
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)] public static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);
+          }
+          "@
+          $dm = New-Object Disp+DEVMODE; $dm.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($dm)
+          [void][Disp]::EnumDisplaySettings($null, -1, [ref]$dm); Write-Host "current: $($dm.dmPelsWidth)x$($dm.dmPelsHeight)"
+          foreach ($r in @(@(1920,1080), @(1600,900), @(1440,900), @(1280,1024))) {
+            $dm.dmPelsWidth = $r[0]; $dm.dmPelsHeight = $r[1]; $dm.dmFields = 0x80000 -bor 0x100000
+            $res = [Disp]::ChangeDisplaySettings([ref]$dm, 0); Write-Host "try $($r[0])x$($r[1]) -> $res"
+            if ($res -eq 0) { break } }
+          Start-Sleep 3
+          Add-Type -AssemblyName System.Windows.Forms
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; Write-Host "screen now: $($b.Width)x$($b.Height)"
       - name: Run the real app through the V3 flow and photograph it
         shell: pwsh
         run: |
