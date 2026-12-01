@@ -104,10 +104,35 @@ jobs:
           if ($none.code -ne 12) { $fail += "empty stdin" }
           if ($ok.code -ne 0 -or $ok.out -notmatch "READY" -or $ok.out -notmatch "CLOSED") { $fail += "stripe test url" }
           if ($fail) { throw "protocol checks failed: $($fail -join ', ')" }
+      - name: Try a larger screen so the app window fits like on a real desktop
+        shell: pwsh
+        run: |
+          Add-Type -TypeDefinition @"
+          using System; using System.Runtime.InteropServices;
+          public static class Disp {
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)] public struct DEVMODE {
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+              public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra; public int dmFields; public int dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+              public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+              public short dmLogPixels; public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency, dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight; }
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)] public static extern bool EnumDisplaySettings(string dev, int mode, ref DEVMODE dm);
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)] public static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);
+          }
+          "@
+          $dm = New-Object Disp+DEVMODE; $dm.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($dm)
+          [void][Disp]::EnumDisplaySettings($null, -1, [ref]$dm); Write-Host "current: $($dm.dmPelsWidth)x$($dm.dmPelsHeight)"
+          foreach ($r in @(@(1920,1080), @(1600,900), @(1440,900), @(1280,1024))) {
+            $dm.dmPelsWidth = $r[0]; $dm.dmPelsHeight = $r[1]; $dm.dmFields = 0x80000 -bor 0x100000
+            $res = [Disp]::ChangeDisplaySettings([ref]$dm, 0); Write-Host "try $($r[0])x$($r[1]) -> $res"
+            if ($res -eq 0) { break } }
+          Start-Sleep 3
+          Add-Type -AssemblyName System.Windows.Forms
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; Write-Host "screen now: $($b.Width)x$($b.Height)"
       - name: Run the app, open checkout, photograph it, click Close, press Escape
         shell: pwsh
         run: |
-          Start-Process python -ArgumentList "ci/mock/server.py","ci/mock/markets.json" -WindowStyle Hidden
+          Start-Process python -ArgumentList "ci/mock/server.py","ci/mock/markets.json" -WindowStyle Hidden -RedirectStandardOutput srv.out -RedirectStandardError srv.err
           Start-Sleep 3
           $exe = Get-Item "android/desktop/build/compose/binaries/main/app/Little Bird Trading/Little Bird Trading.exe"
           $data = "$env:APPDATA\Little Bird Trading"; New-Item -ItemType Directory -Force $data | Out-Null
