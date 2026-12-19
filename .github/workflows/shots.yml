@@ -8,7 +8,7 @@ on:
         description: Branch or commit of littlebirdtrading-app
         default: main
       only:
-        description: apple, android or empty for both
+        description: apple, android, wear, or empty for apple and android
         default: ''
       langs:
         description: JSON list of languages
@@ -87,6 +87,50 @@ jobs:
         if: always()
         with:
           name: android-${{ matrix.lang }}
+          path: |
+            ${{ runner.temp }}/shots.enc
+            ${{ runner.temp }}/shots.key
+          retention-days: 3
+
+  wear:
+    if: inputs.only == 'wear'
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: ${{ fromJSON(inputs.langs) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: none298-dotcom/littlebirdtrading-app
+          ref: ${{ inputs.source_ref }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build
+        run: |
+          pip install -q pillow numpy >/dev/null 2>&1
+          cd android && ./gradlew :wear:assembleDebug -q > "$RUNNER_TEMP/build.log" 2>&1 || { echo "build failed"; exit 1; }
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Capture
+        timeout-minutes: 30
+        uses: ReactiveCircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
+        with:
+          api-level: 34
+          target: android-wear
+          arch: x86_64
+          profile: wearos_large_round
+          disable-animations: true
+          script: tools/store-shots/ci/run_wear.sh "${{ matrix.lang }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: wear-${{ matrix.lang }}
           path: |
             ${{ runner.temp }}/shots.enc
             ${{ runner.temp }}/shots.key
