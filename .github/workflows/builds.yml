@@ -6,6 +6,9 @@ on:
       source_ref:
         description: Branch or commit of littlebirdtrading-app
         default: main
+      only:
+        description: One kind (ios, mac, android, iostest) or empty for all
+        default: ''
 
 permissions:
   contents: read
@@ -19,24 +22,30 @@ jobs:
           - { kind: ios, os: xcode-27 }
           - { kind: mac, os: xcode-27 }
           - { kind: android, os: ubuntu-latest }
+          - { kind: iostest, os: xcode-27 }
     runs-on: ${{ matrix.os }}
+    # skip the other kinds when one is asked for
     timeout-minutes: 60
+    env:
+      WANTED: ${{ inputs.only == '' || inputs.only == matrix.kind }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - if: env.WANTED == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: none298-dotcom/littlebirdtrading-app
           ref: ${{ inputs.source_ref }}
           ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
           persist-credentials: false
-      - if: matrix.kind == 'android'
+      - if: env.WANTED == 'true' && matrix.kind == 'android'
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: "17"
       - name: Build
+        if: env.WANTED == 'true'
         run: tools/store-shots/ci/run_build.sh ${{ matrix.kind }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: always()
+        if: always() && env.WANTED == 'true'
         with:
           name: build-${{ matrix.kind }}
           path: |
