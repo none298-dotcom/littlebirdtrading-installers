@@ -13,6 +13,9 @@ on:
       langs:
         description: JSON list of languages
         default: '["es"]'
+      devices:
+        description: JSON list of Apple devices (ios, mac, watch)
+        default: '["ios","mac","watch"]'
 
 permissions:
   contents: read
@@ -24,7 +27,7 @@ jobs:
       fail-fast: false
       matrix:
         lang: ${{ fromJSON(inputs.langs) }}
-        device: [ios, mac]
+        device: ${{ fromJSON(inputs.devices) }}
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
