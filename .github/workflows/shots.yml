@@ -114,7 +114,7 @@ jobs:
       - name: Build
         run: |
           pip install -q pillow numpy >/dev/null 2>&1
-          cd android && ./gradlew :wear:assembleDebug -q > "$RUNNER_TEMP/build.log" 2>&1 || { echo "build failed"; exit 1; }
+          cd android && ./gradlew :wear:assembleDebug -q > "$RUNNER_TEMP/build.log" 2>&1 || { echo "build failed"; bash -c '. ../tools/store-shots/ci/common.sh; cp "$RUNNER_TEMP/build.log" "$SHOTS_OUT/log/"'; exit 1; }
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Capture
