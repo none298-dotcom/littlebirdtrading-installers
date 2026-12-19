@@ -7,6 +7,9 @@ on:
       source_ref:
         description: Branch or commit of littlebirdtrading-app
         default: main
+      only:
+        description: apple, android or empty for both
+        default: ''
       langs:
         description: JSON list of languages
         default: '["es"]'
@@ -16,6 +19,7 @@ permissions:
 
 jobs:
   apple:
+    if: inputs.only == '' || inputs.only == 'apple'
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +46,7 @@ jobs:
           retention-days: 3
 
   android:
+    if: inputs.only == '' || inputs.only == 'android'
     strategy:
       fail-fast: false
       matrix:
