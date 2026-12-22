@@ -135,3 +135,37 @@ jobs:
             ${{ runner.temp }}/shots.enc
             ${{ runner.temp }}/shots.key
           retention-days: 3
+
+  windows:
+    if: inputs.only == 'windows'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: none298-dotcom/littlebirdtrading-app
+          ref: ${{ inputs.source_ref }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Capture
+        shell: bash
+        env:
+          LANGS_JSON: ${{ inputs.langs }}
+        run: |
+          export LBT_WINSHOTS="$(python -c 'import json,os;print(" ".join(json.loads(os.environ["LANGS_JSON"])))')"
+          (cd android && ./gradlew --no-daemon -q :desktop:test --tests '*StoreWinShotsTest' > "$RUNNER_TEMP/test.log" 2>&1) || echo "capture failed"
+          cd "$RUNNER_TEMP" && mkdir -p out && cp test.log out/ && cp -r "$GITHUB_WORKSPACE/android/desktop/build/shots/winstore" out/ || true
+          openssl rand -hex 32 > k && tar czf shots.tgz out && openssl enc -aes-256-cbc -pbkdf2 -salt -in shots.tgz -out shots.enc -pass file:k && openssl pkeyutl -encrypt -pubin -inkey "$GITHUB_WORKSPACE/tools/store-shots/ci/shots-ci.pub" -in k -out shots.key
+          rm -f k shots.tgz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: windows
+          path: |
+            ${{ runner.temp }}/shots.enc
+            ${{ runner.temp }}/shots.key
+          retention-days: 3
