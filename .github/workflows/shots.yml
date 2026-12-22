@@ -137,8 +137,8 @@ jobs:
           retention-days: 3
 
   windows:
-    if: inputs.only == 'windows'
-    runs-on: windows-latest
+    if: inputs.only == 'windows' || inputs.only == 'linux'
+    runs-on: ${{ inputs.only == 'linux' && 'ubuntu-22.04' || 'windows-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -156,6 +156,7 @@ jobs:
         env:
           LANGS_JSON: ${{ inputs.langs }}
         run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-core fonts-noto-cjk >/dev/null; fi
           export LBT_WINSHOTS="$(python -c 'import json,os;print(" ".join(json.loads(os.environ["LANGS_JSON"])))')"
           (cd android && ./gradlew --no-daemon -q :desktop:test --tests '*StoreWinShotsTest' > "$RUNNER_TEMP/test.log" 2>&1) || echo "capture failed"
           cd "$RUNNER_TEMP" && mkdir -p out && cp test.log out/ && cp -r "$GITHUB_WORKSPACE/android/desktop/build/shots/winstore" out/ || true
@@ -164,7 +165,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
-          name: windows
+          name: ${{ inputs.only }}
           path: |
             ${{ runner.temp }}/shots.enc
             ${{ runner.temp }}/shots.key
