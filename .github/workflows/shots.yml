@@ -158,9 +158,10 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-core fonts-noto-cjk >/dev/null; fi
           export LBT_WINSHOTS="$(python -c 'import json,os;print(" ".join(json.loads(os.environ["LANGS_JSON"])))')"
-          (cd tools/store-shots/ci && LBT_CAPTURE_SNAPSHOT="$PWD/snap" LEANDATA="$PWD/lean-store.json" PYTHONDONTWRITEBYTECODE=1 nohup python shotserver.py --port 8811 > "$RUNNER_TEMP/server.log" 2>&1 &)
+          (cd tools/store-shots/ci && LBT_CAPTURE_SNAPSHOT="$PWD/snap" LEANDATA="$PWD/lean-store.json" PYTHONDONTWRITEBYTECODE=1 nohup python shotserver.py --port 8811 > "$RUNNER_TEMP/server.log" 2>&1 < /dev/null & echo $! > "$RUNNER_TEMP/server.pid")
           sleep 5; export LBT_SHOTAPI=http://127.0.0.1:8811/api/app
-          (cd android && ./gradlew --no-daemon -q :desktop:test --tests '*StoreWinShotsTest' > "$RUNNER_TEMP/test.log" 2>&1) || echo "capture failed"
+          (cd android && timeout 900 ./gradlew --no-daemon -q :desktop:test --tests '*StoreWinShotsTest' > "$RUNNER_TEMP/test.log" 2>&1) || echo "capture failed"
+          kill "$(cat "$RUNNER_TEMP/server.pid")" || true
           cd "$RUNNER_TEMP" && mkdir -p out && cp test.log out/ && cp -r "$GITHUB_WORKSPACE/android/desktop/build/shots/winstore" out/ || true
           openssl rand -hex 32 > k && tar czf shots.tgz out && openssl enc -aes-256-cbc -pbkdf2 -salt -in shots.tgz -out shots.enc -pass file:k && openssl pkeyutl -encrypt -pubin -inkey "$GITHUB_WORKSPACE/tools/store-shots/ci/shots-ci.pub" -in k -out shots.key
           rm -f k shots.tgz
